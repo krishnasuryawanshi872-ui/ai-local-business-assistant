@@ -2,7 +2,7 @@
 """
 AI LOCAL BUSINESS ASSISTANT - Backend Server & SQLite Database
 Provides REST API endpoints for:
-- Authentication & Multi-tenancy
+- Authentication & Multi-tenancy (Login, Sign Up, Token Verification)
 - Products & Inventory Management
 - Billing / POS & Transactions
 - Customer Management & History
@@ -300,12 +300,22 @@ class BusinessAPIHandler(SimpleHTTPRequestHandler):
         auth_header = self.headers.get('Authorization', '')
         if auth_header.startswith('Bearer '):
             token = auth_header[7:].strip()
+            if not token:
+                return None
             if token.startswith("user_"):
-                return token[5:]
-            if token == "demo-token" or token == "demo":
+                uid = token[5:]
+                # Verify user exists in database
+                conn = get_db()
+                c = conn.cursor()
+                c.execute("SELECT id FROM users WHERE id = ?", (uid,))
+                row = c.fetchone()
+                conn.close()
+                if row:
+                    return uid
+            elif token == "demo-token" or token == "demo":
+                seed_demo_user()
                 return "demo-user-001"
-            return token
-        return "demo-user-001"
+        return None
 
     def parse_body(self):
         try:
@@ -324,351 +334,357 @@ class BusinessAPIHandler(SimpleHTTPRequestHandler):
         user_id = self.get_auth_user_id()
         
         # 1. API routes
-        if path == "/api/auth/me":
-            conn = get_db()
-            c = conn.cursor()
-            c.execute("SELECT id, email, business_name, owner_name, phone, currency FROM users WHERE id = ?", (user_id,))
-            row = c.fetchone()
-            conn.close()
-            if row:
-                self.send_json({"success": True, "user": dict(row)})
-            else:
-                self.send_json({"success": False, "error": "User not found"}, 404)
-            return
-            
-        elif path == "/api/dashboard":
-            conn = get_db()
-            c = conn.cursor()
-            
-            today_str = datetime.date.today().isoformat()
-            
-            # Today sales & profit
-            c.execute("""
-                SELECT 
-                    COALESCE(SUM(total), 0) as today_sales,
-                    COALESCE(SUM(profit), 0) as today_profit,
-                    COUNT(id) as today_orders
-                FROM transactions 
-                WHERE user_id = ? AND date(created_at) = ?
-            """, (user_id, today_str))
-            today_stats = dict(c.fetchone())
-            
-            # Total sales & profit overall
-            c.execute("""
-                SELECT 
-                    COALESCE(SUM(total), 0) as total_sales,
-                    COALESCE(SUM(profit), 0) as total_profit,
-                    COUNT(id) as total_orders
-                FROM transactions 
-                WHERE user_id = ?
-            """, (user_id,))
-            total_stats = dict(c.fetchone())
-            
-            # Customer count
-            c.execute("SELECT COUNT(id) as count FROM customers WHERE user_id = ?", (user_id,))
-            customer_count = c.fetchone()['count']
-            
-            # Low stock products count & list
-            c.execute("""
-                SELECT id, name, category, stock, min_stock, unit, selling_price
-                FROM products 
-                WHERE user_id = ? AND stock <= min_stock
-                ORDER BY (stock - min_stock) ASC
-            """, (user_id,))
-            low_stock_products = [dict(r) for r in c.fetchall()]
-            
-            # Total Products count & inventory valuation
-            c.execute("SELECT COUNT(id) as count, COALESCE(SUM(stock * purchase_price), 0) as inventory_value FROM products WHERE user_id = ?", (user_id,))
-            prod_summary = dict(c.fetchone())
-            
-            # Recent transactions
-            c.execute("""
-                SELECT id, customer_name, total, profit, payment_method, created_at
-                FROM transactions 
-                WHERE user_id = ?
-                ORDER BY created_at DESC 
-                LIMIT 10
-            """, (user_id,))
-            recent_transactions = [dict(r) for r in c.fetchall()]
-            
-            # Top selling products
-            c.execute("""
-                SELECT 
-                    ti.product_id, 
-                    ti.product_name, 
-                    SUM(ti.quantity) as total_qty, 
-                    SUM(ti.total) as total_revenue
-                FROM transaction_items ti
-                JOIN transactions t ON ti.transaction_id = t.id
-                WHERE t.user_id = ?
-                GROUP BY ti.product_id, ti.product_name
-                ORDER BY total_qty DESC
-                LIMIT 6
-            """, (user_id,))
-            top_selling = [dict(r) for r in c.fetchall()]
-            
-            # Expenses summary
-            c.execute("""
-                SELECT 
-                    COALESCE(SUM(amount), 0) as total_expenses,
-                    COALESCE(SUM(CASE WHEN date(date) = ? THEN amount ELSE 0 END), 0) as today_expenses
-                FROM expenses 
-                WHERE user_id = ?
-            """, (today_str, user_id))
-            expense_stats = dict(c.fetchone())
-            
-            # Daily sales chart data for last 7 days
-            c.execute("""
-                SELECT 
-                    date(created_at) as day, 
-                    SUM(total) as revenue, 
-                    SUM(profit) as profit,
-                    COUNT(id) as order_count
-                FROM transactions
-                WHERE user_id = ? AND created_at >= date('now', '-7 days')
-                GROUP BY date(created_at)
-                ORDER BY day ASC
-            """, (user_id,))
-            daily_chart = [dict(r) for r in c.fetchall()]
-            
-            conn.close()
-            
-            self.send_json({
-                "success": True,
-                "data": {
-                    "today_sales": today_stats["today_sales"],
-                    "today_profit": today_stats["today_profit"],
-                    "today_orders": today_stats["today_orders"],
-                    "total_sales": total_stats["total_sales"],
-                    "total_profit": total_stats["total_profit"],
-                    "total_orders": total_stats["total_orders"],
-                    "total_customers": customer_count,
-                    "total_products": prod_summary["count"],
-                    "inventory_valuation": prod_summary["inventory_value"],
-                    "low_stock_count": len(low_stock_products),
-                    "low_stock_products": low_stock_products,
-                    "recent_transactions": recent_transactions,
-                    "top_selling_products": top_selling,
-                    "expenses": expense_stats,
-                    "sales_chart": daily_chart
-                }
-            })
-            return
-
-        elif path == "/api/products":
-            conn = get_db()
-            c = conn.cursor()
-            category = query.get('category', [None])[0]
-            search = query.get('search', [None])[0]
-            low_stock_only = query.get('low_stock', [None])[0]
-            
-            sql = "SELECT * FROM products WHERE user_id = ?"
-            params = [user_id]
-            
-            if category and category != "All":
-                sql += " AND category = ?"
-                params.append(category)
-                
-            if search:
-                sql += " AND (name LIKE ? OR sku LIKE ? OR supplier LIKE ?)"
-                search_term = f"%{search}%"
-                params.extend([search_term, search_term, search_term])
-                
-            if low_stock_only == "true":
-                sql += " AND stock <= min_stock"
-                
-            sql += " ORDER BY name ASC"
-            c.execute(sql, params)
-            products = [dict(r) for r in c.fetchall()]
-            
-            # Fetch distinct categories
-            c.execute("SELECT DISTINCT category FROM products WHERE user_id = ? ORDER BY category", (user_id,))
-            categories = [r['category'] for r in c.fetchall()]
-            
-            conn.close()
-            self.send_json({"success": True, "products": products, "categories": categories})
-            return
-
-        elif path == "/api/customers":
-            conn = get_db()
-            c = conn.cursor()
-            search = query.get('search', [None])[0]
-            
-            sql = "SELECT * FROM customers WHERE user_id = ?"
-            params = [user_id]
-            
-            if search:
-                sql += " AND (name LIKE ? OR phone LIKE ? OR notes LIKE ?)"
-                term = f"%{search}%"
-                params.extend([term, term, term])
-                
-            sql += " ORDER BY name ASC"
-            c.execute(sql, params)
-            customers = [dict(r) for r in c.fetchall()]
-            conn.close()
-            self.send_json({"success": True, "customers": customers})
-            return
-
-        elif path.startswith("/api/customers/") and path.endswith("/history"):
-            cust_id = path.split("/")[3]
-            conn = get_db()
-            c = conn.cursor()
-            c.execute("""
-                SELECT t.*, 
-                       (SELECT json_group_array(json_object('product_name', ti.product_name, 'quantity', ti.quantity, 'unit_price', ti.unit_price, 'total', ti.total))
-                        FROM transaction_items ti WHERE ti.transaction_id = t.id) as items_json
-                FROM transactions t
-                WHERE t.customer_id = ? AND t.user_id = ?
-                ORDER BY t.created_at DESC
-            """, (cust_id, user_id))
-            history = []
-            for r in c.fetchall():
-                d = dict(r)
-                if d.get('items_json'):
-                    try:
-                        d['items'] = json.loads(d['items_json'])
-                    except Exception:
-                        d['items'] = []
-                history.append(d)
-            conn.close()
-            self.send_json({"success": True, "history": history})
-            return
-
-        elif path == "/api/transactions":
-            conn = get_db()
-            c = conn.cursor()
-            c.execute("""
-                SELECT * FROM transactions 
-                WHERE user_id = ? 
-                ORDER BY created_at DESC 
-                LIMIT 100
-            """, (user_id,))
-            txs = [dict(r) for r in c.fetchall()]
-            conn.close()
-            self.send_json({"success": True, "transactions": txs})
-            return
-
-        elif path.startswith("/api/transactions/"):
-            tx_id = path.split("/")[3]
-            conn = get_db()
-            c = conn.cursor()
-            c.execute("SELECT * FROM transactions WHERE id = ? AND user_id = ?", (tx_id, user_id))
-            tx_row = c.fetchone()
-            if not tx_row:
-                conn.close()
-                self.send_json({"success": False, "error": "Transaction not found"}, 404)
+        if path.startswith("/api/"):
+            # Enforce authentication for all API endpoints
+            if not user_id:
+                self.send_json({"success": False, "error": "Unauthorized. Please sign in to access your business store."}, 401)
                 return
-            tx = dict(tx_row)
-            c.execute("SELECT * FROM transaction_items WHERE transaction_id = ?", (tx_id,))
-            tx['items'] = [dict(r) for r in c.fetchall()]
-            conn.close()
-            self.send_json({"success": True, "transaction": tx})
-            return
 
-        elif path == "/api/expenses":
-            conn = get_db()
-            c = conn.cursor()
-            c.execute("SELECT * FROM expenses WHERE user_id = ? ORDER BY date DESC, created_at DESC", (user_id,))
-            expenses = [dict(r) for r in c.fetchall()]
-            
-            c.execute("""
-                SELECT category, SUM(amount) as total 
-                FROM expenses 
-                WHERE user_id = ? 
-                GROUP BY category 
-                ORDER BY total DESC
-            """, (user_id,))
-            category_breakdown = [dict(r) for r in c.fetchall()]
-            
-            conn.close()
-            self.send_json({"success": True, "expenses": expenses, "breakdown": category_breakdown})
-            return
-
-        elif path == "/api/settings":
-            conn = get_db()
-            c = conn.cursor()
-            c.execute("SELECT * FROM settings WHERE user_id = ?", (user_id,))
-            settings = c.fetchone()
-            conn.close()
-            if settings:
-                res = dict(settings)
-                if res.get('gemini_api_key'):
-                    res['has_api_key'] = True
-                    res['gemini_api_key_masked'] = res['gemini_api_key'][:4] + "..." + res['gemini_api_key'][-4:]
+            if path == "/api/auth/me":
+                conn = get_db()
+                c = conn.cursor()
+                c.execute("SELECT id, email, business_name, owner_name, phone, currency FROM users WHERE id = ?", (user_id,))
+                row = c.fetchone()
+                conn.close()
+                if row:
+                    self.send_json({"success": True, "user": dict(row)})
                 else:
-                    res['has_api_key'] = False
-                    res['gemini_api_key_masked'] = ""
-                self.send_json({"success": True, "settings": res})
-            else:
-                self.send_json({"success": True, "settings": {
-                    "user_id": user_id,
-                    "business_name": "My Local Store",
-                    "currency": "₹",
-                    "tax_rate": 0.0,
-                    "receipt_message": "Thank you for visiting!",
-                    "has_api_key": False
-                }})
-            return
+                    self.send_json({"success": False, "error": "User not found"}, 404)
+                return
+                
+            elif path == "/api/dashboard":
+                conn = get_db()
+                c = conn.cursor()
+                
+                today_str = datetime.date.today().isoformat()
+                
+                # Today sales & profit
+                c.execute("""
+                    SELECT 
+                        COALESCE(SUM(total), 0) as today_sales,
+                        COALESCE(SUM(profit), 0) as today_profit,
+                        COUNT(id) as today_orders
+                    FROM transactions 
+                    WHERE user_id = ? AND date(created_at) = ?
+                """, (user_id, today_str))
+                today_stats = dict(c.fetchone())
+                
+                # Total sales & profit overall
+                c.execute("""
+                    SELECT 
+                        COALESCE(SUM(total), 0) as total_sales,
+                        COALESCE(SUM(profit), 0) as total_profit,
+                        COUNT(id) as total_orders
+                    FROM transactions 
+                    WHERE user_id = ?
+                """, (user_id,))
+                total_stats = dict(c.fetchone())
+                
+                # Customer count
+                c.execute("SELECT COUNT(id) as count FROM customers WHERE user_id = ?", (user_id,))
+                customer_count = c.fetchone()['count']
+                
+                # Low stock products count & list
+                c.execute("""
+                    SELECT id, name, category, stock, min_stock, unit, selling_price
+                    FROM products 
+                    WHERE user_id = ? AND stock <= min_stock
+                    ORDER BY (stock - min_stock) ASC
+                """, (user_id,))
+                low_stock_products = [dict(r) for r in c.fetchall()]
+                
+                # Total Products count & inventory valuation
+                c.execute("SELECT COUNT(id) as count, COALESCE(SUM(stock * purchase_price), 0) as inventory_value FROM products WHERE user_id = ?", (user_id,))
+                prod_summary = dict(c.fetchone())
+                
+                # Recent transactions
+                c.execute("""
+                    SELECT id, customer_name, total, profit, payment_method, created_at
+                    FROM transactions 
+                    WHERE user_id = ?
+                    ORDER BY created_at DESC 
+                    LIMIT 10
+                """, (user_id,))
+                recent_transactions = [dict(r) for r in c.fetchall()]
+                
+                # Top selling products
+                c.execute("""
+                    SELECT 
+                        ti.product_id, 
+                        ti.product_name, 
+                        SUM(ti.quantity) as total_qty, 
+                        SUM(ti.total) as total_revenue
+                    FROM transaction_items ti
+                    JOIN transactions t ON ti.transaction_id = t.id
+                    WHERE t.user_id = ?
+                    GROUP BY ti.product_id, ti.product_name
+                    ORDER BY total_qty DESC
+                    LIMIT 6
+                """, (user_id,))
+                top_selling = [dict(r) for r in c.fetchall()]
+                
+                # Expenses summary
+                c.execute("""
+                    SELECT 
+                        COALESCE(SUM(amount), 0) as total_expenses,
+                        COALESCE(SUM(CASE WHEN date(date) = ? THEN amount ELSE 0 END), 0) as today_expenses
+                    FROM expenses 
+                    WHERE user_id = ?
+                """, (today_str, user_id))
+                expense_stats = dict(c.fetchone())
+                
+                # Daily sales chart data for last 7 days
+                c.execute("""
+                    SELECT 
+                        date(created_at) as day, 
+                        SUM(total) as revenue, 
+                        SUM(profit) as profit,
+                        COUNT(id) as order_count
+                    FROM transactions
+                    WHERE user_id = ? AND created_at >= date('now', '-7 days')
+                    GROUP BY date(created_at)
+                    ORDER BY day ASC
+                """, (user_id,))
+                daily_chart = [dict(r) for r in c.fetchall()]
+                
+                conn.close()
+                
+                self.send_json({
+                    "success": True,
+                    "data": {
+                        "today_sales": today_stats["today_sales"],
+                        "today_profit": today_stats["today_profit"],
+                        "today_orders": today_stats["today_orders"],
+                        "total_sales": total_stats["total_sales"],
+                        "total_profit": total_stats["total_profit"],
+                        "total_orders": total_stats["total_orders"],
+                        "total_customers": customer_count,
+                        "total_products": prod_summary["count"],
+                        "inventory_valuation": prod_summary["inventory_value"],
+                        "low_stock_count": len(low_stock_products),
+                        "low_stock_products": low_stock_products,
+                        "recent_transactions": recent_transactions,
+                        "top_selling_products": top_selling,
+                        "expenses": expense_stats,
+                        "sales_chart": daily_chart
+                    }
+                })
+                return
 
-        elif path == "/api/analytics":
-            conn = get_db()
-            c = conn.cursor()
-            
-            # Revenue, Profit, Cost breakdown
-            c.execute("""
-                SELECT 
-                    COALESCE(SUM(total), 0) as total_revenue,
-                    COALESCE(SUM(profit), 0) as total_profit,
-                    COALESCE(SUM(subtotal - profit), 0) as total_cogs
-                FROM transactions WHERE user_id = ?
-            """, (user_id,))
-            sales_summary = dict(c.fetchone())
-            
-            c.execute("SELECT COALESCE(SUM(amount), 0) as total_expenses FROM expenses WHERE user_id = ?", (user_id,))
-            total_exp = c.fetchone()['total_expenses']
-            
-            net_profit = sales_summary['total_profit'] - total_exp
-            
-            # Slow-moving items (products with lowest sales in last 30 days)
-            c.execute("""
-                SELECT p.id, p.name, p.category, p.stock, p.selling_price,
-                       COALESCE(SUM(ti.quantity), 0) as sold_qty
-                FROM products p
-                LEFT JOIN transaction_items ti ON p.id = ti.product_id
-                WHERE p.user_id = ?
-                GROUP BY p.id
-                ORDER BY sold_qty ASC, p.stock DESC
-                LIMIT 6
-            """, (user_id,))
-            slow_moving = [dict(r) for r in c.fetchall()]
-            
-            # Sales by category
-            c.execute("""
-                SELECT p.category, SUM(ti.total) as revenue, SUM(ti.quantity) as items_sold
-                FROM transaction_items ti
-                JOIN products p ON ti.product_id = p.id
-                JOIN transactions t ON ti.transaction_id = t.id
-                WHERE t.user_id = ?
-                GROUP BY p.category
-                ORDER BY revenue DESC
-            """, (user_id,))
-            category_sales = [dict(r) for r in c.fetchall()]
-            
-            conn.close()
-            
-            self.send_json({
-                "success": True,
-                "analytics": {
-                    "total_revenue": sales_summary['total_revenue'],
-                    "gross_profit": sales_summary['total_profit'],
-                    "total_expenses": total_exp,
-                    "net_profit": net_profit,
-                    "profit_margin": round((net_profit / sales_summary['total_revenue'] * 100) if sales_summary['total_revenue'] > 0 else 0, 1),
-                    "slow_moving_products": slow_moving,
-                    "category_sales": category_sales
-                }
-            })
-            return
+            elif path == "/api/products":
+                conn = get_db()
+                c = conn.cursor()
+                category = query.get('category', [None])[0]
+                search = query.get('search', [None])[0]
+                low_stock_only = query.get('low_stock', [None])[0]
+                
+                sql = "SELECT * FROM products WHERE user_id = ?"
+                params = [user_id]
+                
+                if category and category != "All":
+                    sql += " AND category = ?"
+                    params.append(category)
+                    
+                if search:
+                    sql += " AND (name LIKE ? OR sku LIKE ? OR supplier LIKE ?)"
+                    search_term = f"%{search}%"
+                    params.extend([search_term, search_term, search_term])
+                    
+                if low_stock_only == "true":
+                    sql += " AND stock <= min_stock"
+                    
+                sql += " ORDER BY name ASC"
+                c.execute(sql, params)
+                products = [dict(r) for r in c.fetchall()]
+                
+                # Fetch distinct categories
+                c.execute("SELECT DISTINCT category FROM products WHERE user_id = ? ORDER BY category", (user_id,))
+                categories = [r['category'] for r in c.fetchall()]
+                
+                conn.close()
+                self.send_json({"success": True, "products": products, "categories": categories})
+                return
+
+            elif path == "/api/customers":
+                conn = get_db()
+                c = conn.cursor()
+                search = query.get('search', [None])[0]
+                
+                sql = "SELECT * FROM customers WHERE user_id = ?"
+                params = [user_id]
+                
+                if search:
+                    sql += " AND (name LIKE ? OR phone LIKE ? OR notes LIKE ?)"
+                    term = f"%{search}%"
+                    params.extend([term, term, term])
+                    
+                sql += " ORDER BY name ASC"
+                c.execute(sql, params)
+                customers = [dict(r) for r in c.fetchall()]
+                conn.close()
+                self.send_json({"success": True, "customers": customers})
+                return
+
+            elif path.startswith("/api/customers/") and path.endswith("/history"):
+                cust_id = path.split("/")[3]
+                conn = get_db()
+                c = conn.cursor()
+                c.execute("""
+                    SELECT t.*, 
+                           (SELECT json_group_array(json_object('product_name', ti.product_name, 'quantity', ti.quantity, 'unit_price', ti.unit_price, 'total', ti.total))
+                            FROM transaction_items ti WHERE ti.transaction_id = t.id) as items_json
+                    FROM transactions t
+                    WHERE t.customer_id = ? AND t.user_id = ?
+                    ORDER BY t.created_at DESC
+                """, (cust_id, user_id))
+                history = []
+                for r in c.fetchall():
+                    d = dict(r)
+                    if d.get('items_json'):
+                        try:
+                            d['items'] = json.loads(d['items_json'])
+                        except Exception:
+                            d['items'] = []
+                    history.append(d)
+                conn.close()
+                self.send_json({"success": True, "history": history})
+                return
+
+            elif path == "/api/transactions":
+                conn = get_db()
+                c = conn.cursor()
+                c.execute("""
+                    SELECT * FROM transactions 
+                    WHERE user_id = ? 
+                    ORDER BY created_at DESC 
+                    LIMIT 100
+                """, (user_id,))
+                txs = [dict(r) for r in c.fetchall()]
+                conn.close()
+                self.send_json({"success": True, "transactions": txs})
+                return
+
+            elif path.startswith("/api/transactions/"):
+                tx_id = path.split("/")[3]
+                conn = get_db()
+                c = conn.cursor()
+                c.execute("SELECT * FROM transactions WHERE id = ? AND user_id = ?", (tx_id, user_id))
+                tx_row = c.fetchone()
+                if not tx_row:
+                    conn.close()
+                    self.send_json({"success": False, "error": "Transaction not found"}, 404)
+                    return
+                tx = dict(tx_row)
+                c.execute("SELECT * FROM transaction_items WHERE transaction_id = ?", (tx_id,))
+                tx['items'] = [dict(r) for r in c.fetchall()]
+                conn.close()
+                self.send_json({"success": True, "transaction": tx})
+                return
+
+            elif path == "/api/expenses":
+                conn = get_db()
+                c = conn.cursor()
+                c.execute("SELECT * FROM expenses WHERE user_id = ? ORDER BY date DESC, created_at DESC", (user_id,))
+                expenses = [dict(r) for r in c.fetchall()]
+                
+                c.execute("""
+                    SELECT category, SUM(amount) as total 
+                    FROM expenses 
+                    WHERE user_id = ? 
+                    GROUP BY category 
+                    ORDER BY total DESC
+                """, (user_id,))
+                category_breakdown = [dict(r) for r in c.fetchall()]
+                
+                conn.close()
+                self.send_json({"success": True, "expenses": expenses, "breakdown": category_breakdown})
+                return
+
+            elif path == "/api/settings":
+                conn = get_db()
+                c = conn.cursor()
+                c.execute("SELECT * FROM settings WHERE user_id = ?", (user_id,))
+                settings = c.fetchone()
+                conn.close()
+                if settings:
+                    res = dict(settings)
+                    if res.get('gemini_api_key'):
+                        res['has_api_key'] = True
+                        res['gemini_api_key_masked'] = res['gemini_api_key'][:4] + "..." + res['gemini_api_key'][-4:]
+                    else:
+                        res['has_api_key'] = False
+                        res['gemini_api_key_masked'] = ""
+                    self.send_json({"success": True, "settings": res})
+                else:
+                    self.send_json({"success": True, "settings": {
+                        "user_id": user_id,
+                        "business_name": "My Local Store",
+                        "currency": "₹",
+                        "tax_rate": 0.0,
+                        "receipt_message": "Thank you for visiting!",
+                        "has_api_key": False
+                    }})
+                return
+
+            elif path == "/api/analytics":
+                conn = get_db()
+                c = conn.cursor()
+                
+                # Revenue, Profit, Cost breakdown
+                c.execute("""
+                    SELECT 
+                        COALESCE(SUM(total), 0) as total_revenue,
+                        COALESCE(SUM(profit), 0) as total_profit,
+                        COALESCE(SUM(subtotal - profit), 0) as total_cogs
+                    FROM transactions WHERE user_id = ?
+                """, (user_id,))
+                sales_summary = dict(c.fetchone())
+                
+                c.execute("SELECT COALESCE(SUM(amount), 0) as total_expenses FROM expenses WHERE user_id = ?", (user_id,))
+                total_exp = c.fetchone()['total_expenses']
+                
+                net_profit = sales_summary['total_profit'] - total_exp
+                
+                # Slow-moving items (products with lowest sales in last 30 days)
+                c.execute("""
+                    SELECT p.id, p.name, p.category, p.stock, p.selling_price,
+                           COALESCE(SUM(ti.quantity), 0) as sold_qty
+                    FROM products p
+                    LEFT JOIN transaction_items ti ON p.id = ti.product_id
+                    WHERE p.user_id = ?
+                    GROUP BY p.id
+                    ORDER BY sold_qty ASC, p.stock DESC
+                    LIMIT 6
+                """, (user_id,))
+                slow_moving = [dict(r) for r in c.fetchall()]
+                
+                # Sales by category
+                c.execute("""
+                    SELECT p.category, SUM(ti.total) as revenue, SUM(ti.quantity) as items_sold
+                    FROM transaction_items ti
+                    JOIN products p ON ti.product_id = p.id
+                    JOIN transactions t ON ti.transaction_id = t.id
+                    WHERE t.user_id = ?
+                    GROUP BY p.category
+                    ORDER BY revenue DESC
+                """, (user_id,))
+                category_sales = [dict(r) for r in c.fetchall()]
+                
+                conn.close()
+                
+                self.send_json({
+                    "success": True,
+                    "analytics": {
+                        "total_revenue": sales_summary['total_revenue'],
+                        "gross_profit": sales_summary['total_profit'],
+                        "total_expenses": total_exp,
+                        "net_profit": net_profit,
+                        "profit_margin": round((net_profit / sales_summary['total_revenue'] * 100) if sales_summary['total_revenue'] > 0 else 0, 1),
+                        "slow_moving_products": slow_moving,
+                        "category_sales": category_sales
+                    }
+                })
+                return
 
         # 2. Serve static files (HTML, JS, CSS)
         return super().do_GET()
@@ -680,11 +696,16 @@ class BusinessAPIHandler(SimpleHTTPRequestHandler):
         user_id = self.get_auth_user_id()
         now = datetime.datetime.now().isoformat()
         
+        # Public Authentication Endpoints (no auth required)
         if path == "/api/auth/login":
             email = body.get("email", "").strip().lower()
             password = body.get("password", "")
             
-            if email == "demo@localstore.com" or email == "demo":
+            if not email or not password:
+                self.send_json({"success": False, "error": "Email and password are required."}, 400)
+                return
+
+            if (email == "demo@localstore.com" and password == "demo123") or (email == "demo" and password == "demo"):
                 demo_id = seed_demo_user()
                 self.send_json({
                     "success": True,
@@ -702,7 +723,7 @@ class BusinessAPIHandler(SimpleHTTPRequestHandler):
             pwd_hash = hashlib.sha256(password.encode()).hexdigest()
             conn = get_db()
             c = conn.cursor()
-            c.execute("SELECT id, email, business_name, owner_name, phone, currency FROM users WHERE email = ? AND password_hash = ?", (email, pwd_hash))
+            c.execute("SELECT id, email, business_name, owner_name, phone, currency FROM users WHERE LOWER(email) = ? AND password_hash = ?", (email, pwd_hash))
             user = c.fetchone()
             conn.close()
             
@@ -714,19 +735,28 @@ class BusinessAPIHandler(SimpleHTTPRequestHandler):
                     "user": u
                 })
             else:
-                self.send_json({"success": False, "error": "Invalid email or password"}, 401)
+                self.send_json({"success": False, "error": "Invalid email or password. Please check your credentials."}, 401)
             return
 
         elif path == "/api/auth/signup":
             email = body.get("email", "").strip().lower()
             password = body.get("password", "")
-            business_name = body.get("business_name", "").strip() or "My Local Business"
-            owner_name = body.get("owner_name", "").strip() or "Store Owner"
-            currency = body.get("currency", "₹")
-            phone = body.get("phone", "")
+            business_name = body.get("business_name", "").strip()
+            owner_name = body.get("owner_name", "").strip()
+            currency = body.get("currency", "₹").strip()
+            phone = body.get("phone", "").strip()
             
-            if not email or not password:
-                self.send_json({"success": False, "error": "Email and password are required"}, 400)
+            if not business_name:
+                self.send_json({"success": False, "error": "Store / Business name is required."}, 400)
+                return
+            if not owner_name:
+                self.send_json({"success": False, "error": "Owner name is required."}, 400)
+                return
+            if not email or "@" not in email or "." not in email:
+                self.send_json({"success": False, "error": "Please enter a valid email address."}, 400)
+                return
+            if not password or len(password) < 6:
+                self.send_json({"success": False, "error": "Password must be at least 6 characters long."}, 400)
                 return
                 
             new_id = f"user_{secrets.token_hex(6)}"
@@ -742,7 +772,7 @@ class BusinessAPIHandler(SimpleHTTPRequestHandler):
                 
                 c.execute("""
                     INSERT INTO settings (user_id, business_name, owner_name, phone, currency, tax_rate, receipt_message)
-                    VALUES (?, ?, ?, ?, ?, 0.0, 'Thank you for your business!')
+                    VALUES (?, ?, ?, ?, ?, 0.0, 'Thank you for your business! Visit again.')
                 """, (new_id, business_name, owner_name, phone, currency))
                 
                 conn.commit()
@@ -757,14 +787,20 @@ class BusinessAPIHandler(SimpleHTTPRequestHandler):
                         "business_name": business_name,
                         "owner_name": owner_name,
                         "currency": currency
-                    }
+                    },
+                    "message": "Account created successfully!"
                 })
             except sqlite3.IntegrityError:
                 conn.close()
-                self.send_json({"success": False, "error": "An account with this email already exists"}, 400)
+                self.send_json({"success": False, "error": "An account with this email already exists. Please sign in."}, 400)
             return
 
-        elif path == "/api/products":
+        # All other POST endpoints require authenticated user
+        if not user_id:
+            self.send_json({"success": False, "error": "Unauthorized. Please sign in."}, 401)
+            return
+
+        if path == "/api/products":
             name = body.get("name", "").strip()
             category = body.get("category", "General").strip()
             selling_price = float(body.get("selling_price", 0))
@@ -1022,7 +1058,6 @@ class BusinessAPIHandler(SimpleHTTPRequestHandler):
             c.execute("DELETE FROM customers WHERE user_id = ?", (user_id,))
             c.execute("DELETE FROM expenses WHERE user_id = ?", (user_id,))
             c.execute("DELETE FROM settings WHERE user_id = ?", (user_id,))
-            c.execute("DELETE FROM users WHERE id = ?", (user_id,))
             conn.commit()
             conn.close()
             
@@ -1289,6 +1324,10 @@ I analyzed your live business database:
         body = self.parse_body()
         user_id = self.get_auth_user_id()
         
+        if not user_id:
+            self.send_json({"success": False, "error": "Unauthorized"}, 401)
+            return
+        
         if path.startswith("/api/products/"):
             prod_id = path.split("/")[3]
             name = body.get("name", "").strip()
@@ -1349,6 +1388,10 @@ I analyzed your live business database:
         path = parsed.path
         user_id = self.get_auth_user_id()
         
+        if not user_id:
+            self.send_json({"success": False, "error": "Unauthorized"}, 401)
+            return
+        
         if path.startswith("/api/products/"):
             prod_id = path.split("/")[3]
             conn = get_db()
@@ -1390,7 +1433,7 @@ def run():
     httpd = HTTPServer(server_address, BusinessAPIHandler)
     print(f"==================================================", flush=True)
     print(f"🚀 AI LOCAL BUSINESS ASSISTANT SERVER STARTED", flush=True)
-    print(f"🔗 Local Web URL: http://localhost:{PORT}", flush=True)
+    print(f"🔗 Web URL: http://localhost:{PORT}", flush=True)
     print(f"🏢 Database: SQLite ({DB_PATH})", flush=True)
     print(f"==================================================", flush=True)
     try:
