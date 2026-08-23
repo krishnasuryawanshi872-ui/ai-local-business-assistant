@@ -304,10 +304,22 @@ function updateUserUI() {
   const storeNameEl = document.getElementById('sidebar-store-name');
   const ownerNameEl = document.getElementById('sidebar-owner-name');
   const mobileHeaderStore = document.getElementById('mobile-header-store-sub');
+  const adminBadge = document.getElementById('sidebar-admin-badge');
+  const navAdminBtn = document.getElementById('nav-admin-btn');
 
   if (storeNameEl) storeNameEl.textContent = state.user.business_name || 'My Store';
   if (ownerNameEl) ownerNameEl.textContent = state.user.owner_name || 'Store Owner';
   if (mobileHeaderStore) mobileHeaderStore.textContent = state.user.business_name || 'My Store';
+
+  const isAdmin = state.user.role === 'admin';
+  if (adminBadge) {
+    if (isAdmin) adminBadge.classList.remove('hidden');
+    else adminBadge.classList.add('hidden');
+  }
+  if (navAdminBtn) {
+    if (isAdmin) navAdminBtn.classList.remove('hidden');
+    else navAdminBtn.classList.add('hidden');
+  }
 }
 
 // ----------------------------------------------------
@@ -326,6 +338,13 @@ async function initializeAuthenticatedApp() {
 }
 
 function switchTab(tabId) {
+  // Check admin permission
+  if (tabId === 'admin' && (!state.user || state.user.role !== 'admin')) {
+    showToast("Access Denied: Admin role required", "error");
+    switchTab('dashboard');
+    return;
+  }
+
   // 1. Hide all tab views
   document.querySelectorAll('.tab-view').forEach(view => {
     view.classList.add('hidden');
@@ -363,7 +382,8 @@ function switchTab(tabId) {
     'ai-assistant': ['AI Business Co-Pilot', 'Real-time AI assistance grounded in your store data'],
     'customers': ['Customer Management & CRM', 'Track customer purchase history, khata & repeat visits'],
     'analytics': ['Analytics, Margins & Expenses', 'Profit breakdown, slow-moving items & store expense ledger'],
-    'settings': ['Store Settings & Gemini AI', 'Business profile, tax rates & AI model setup']
+    'settings': ['Store Settings & Gemini AI', 'Business profile, tax rates & AI model setup'],
+    'admin': ['Platform Administration Console', 'System metrics, registered business directory & platform volume']
   };
 
   if (titles[tabId]) {
@@ -385,6 +405,57 @@ function switchTab(tabId) {
   if (tabId === 'inventory') renderInventoryTable();
   if (tabId === 'customers') renderCustomersTable();
   if (tabId === 'analytics') loadAnalyticsData();
+  if (tabId === 'admin') loadAdminData();
+}
+
+async function loadAdminData() {
+  if (!state.user || state.user.role !== 'admin') return;
+
+  try {
+    const res = await api('/api/admin/overview');
+    if (!res.success) return;
+
+    const stats = res.stats || {};
+    const stores = res.stores || [];
+
+    setText('admin-stat-stores', stats.total_businesses || 0);
+    setText('admin-stat-gmv', `${state.currency}${formatNum(stats.platform_gmv)}`);
+    setText('admin-stat-profit', `${state.currency}${formatNum(stats.platform_profit)}`);
+    setText('admin-stat-bills', stats.total_transactions || 0);
+
+    const tbody = document.getElementById('admin-stores-tbody');
+    if (tbody) {
+      if (stores.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="8" class="text-center py-6 text-slate-400">No stores registered yet</td></tr>`;
+      } else {
+        tbody.innerHTML = stores.map(s => {
+          const isAdminStore = s.role === 'admin';
+          const roleBadge = isAdminStore 
+            ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500/20 text-amber-400 border border-amber-500/30 uppercase">Admin</span>`
+            : `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300">Merchant</span>`;
+
+          return `
+            <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
+              <td class="p-3.5 sm:p-4">
+                <div class="font-bold text-xs sm:text-sm text-slate-900 dark:text-white">${escapeHtml(s.business_name)}</div>
+                <div class="text-[10px] text-slate-400 font-mono">${escapeHtml(s.id)}</div>
+              </td>
+              <td class="p-3.5 sm:p-4 text-xs font-semibold text-slate-700 dark:text-slate-200">${escapeHtml(s.owner_name || '-')}</td>
+              <td class="p-3.5 sm:p-4 text-xs font-mono text-slate-600 dark:text-slate-300">${escapeHtml(s.email)}</td>
+              <td class="p-3.5 sm:p-4 text-xs text-slate-500">${escapeHtml(s.phone || '-')}</td>
+              <td class="p-3.5 sm:p-4 text-xs font-bold text-slate-800 dark:text-slate-200">${s.product_count || 0} items</td>
+              <td class="p-3.5 sm:p-4 text-xs font-black text-emerald-600 dark:text-emerald-400">${s.currency || state.currency}${formatNum(s.total_sales || 0)}</td>
+              <td class="p-3.5 sm:p-4">${roleBadge}</td>
+              <td class="p-3.5 sm:p-4 text-right text-slate-400 text-[11px]">${formatDate(s.created_at)}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+    }
+  } catch (err) {
+    console.error("Admin overview error:", err);
+    showToast("Failed to load admin overview: " + err.message, "error");
+  }
 }
 
 function toggleMobileDrawer() {

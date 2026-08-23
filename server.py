@@ -45,9 +45,14 @@ def init_db():
             owner_name TEXT NOT NULL,
             phone TEXT,
             currency TEXT DEFAULT '₹',
+            role TEXT DEFAULT 'user',
             created_at TEXT NOT NULL
         )
     ''')
+    try:
+        c.execute("ALTER TABLE users ADD COLUMN role TEXT DEFAULT 'user'")
+    except Exception:
+        pass
     
     # Products / Inventory
     c.execute('''
@@ -158,123 +163,121 @@ def seed_demo_user():
     conn = get_db()
     c = conn.cursor()
     demo_user_id = "demo-user-001"
+    now = datetime.datetime.now().isoformat()
     
     # Check if demo user already exists
     c.execute("SELECT id FROM users WHERE id = ?", (demo_user_id,))
-    if c.fetchone():
-        conn.close()
-        return demo_user_id
-    
-    # Create demo user
-    now = datetime.datetime.now().isoformat()
-    pwd_hash = hashlib.sha256("demo123".encode()).hexdigest()
-    c.execute('''
-        INSERT INTO users (id, email, password_hash, business_name, owner_name, phone, currency, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    ''', (demo_user_id, "demo@localstore.com", pwd_hash, "Shree Ganesh Supermarket", "Ramesh Kumar", "+91 98765 43210", "₹", now))
-    
-    # Default settings
-    c.execute('''
-        INSERT INTO settings (user_id, business_name, owner_name, phone, address, currency, tax_rate, receipt_message, gemini_api_key, ai_model)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ''', (demo_user_id, "Shree Ganesh Supermarket", "Ramesh Kumar", "+91 98765 43210", "Shop #12, Market Complex, MG Road", "₹", 5.0, "Thank you for supporting your local community shop!", "", "gemini-2.5-flash"))
-    
-    # Seed Products
-    sample_products = [
-        ("prod-1", demo_user_id, "Parle-G Glucose Biscuits (800g)", "Biscuits & Bakery", 80.0, 65.0, 4, 10, "Parle Products Ltd", "SKU-BIS-01", "pack", now),
-        ("prod-2", demo_user_id, "Amul Taaza Homogenised Toned Milk (1L)", "Dairy & Eggs", 72.0, 62.0, 5, 12, "Amul Dairy Dist.", "SKU-MLK-02", "pack", now),
-        ("prod-3", demo_user_id, "Whole Wheat Brown Bread (400g)", "Biscuits & Bakery", 45.0, 35.0, 18, 8, "Daily Fresh Bakery", "SKU-BRD-03", "loaf", now),
-        ("prod-4", demo_user_id, "Coca-Cola Original Taste (750ml)", "Beverages", 40.0, 31.0, 32, 10, "Hindustan Coca-Cola", "SKU-BEV-04", "bottle", now),
-        ("prod-5", demo_user_id, "Haldiram's Aloo Bhujia Namkeen (400g)", "Snacks & Namkeen", 110.0, 88.0, 24, 8, "Haldiram Snacks", "SKU-SNK-05", "pack", now),
-        ("prod-6", demo_user_id, "Fortune Sunlite Refined Sunflower Oil (1L)", "Oils & Ghee", 145.0, 125.0, 15, 6, "Adani Wilmar", "SKU-OIL-06", "pouch", now),
-        ("prod-7", demo_user_id, "India Gate Feast Rozzana Basmati Rice (5kg)", "Grains & Staples", 450.0, 380.0, 12, 5, "KRBL Limited", "SKU-RIC-07", "bag", now),
-        ("prod-8", demo_user_id, "Dettol Original Bathing Soap Bar (125g x 3)", "Personal Care", 135.0, 110.0, 20, 8, "Reckitt Benckiser", "SKU-SOP-08", "pack", now),
-        ("prod-9", demo_user_id, "Aashirvaad Superior MP Shuddh Chakki Atta (5kg)", "Grains & Staples", 260.0, 220.0, 9, 8, "ITC Foods", "SKU-GRN-09", "bag", now),
-        ("prod-10", demo_user_id, "Tata Tea Gold Leaf Tea (500g)", "Beverages", 290.0, 245.0, 14, 6, "Tata Consumer Products", "SKU-TEA-10", "box", now),
-        ("prod-11", demo_user_id, "Surf Excel Easy Wash Detergent Powder (1kg)", "Household & Cleaning", 140.0, 118.0, 22, 6, "Hindustan Unilever", "SKU-CLN-11", "pack", now),
-        ("prod-12", demo_user_id, "Cadbury Dairy Milk Silk Chocolate (60g)", "Snacks & Namkeen", 85.0, 70.0, 3, 10, "Mondelez India", "SKU-CHK-12", "bar", now),
-    ]
-    
-    c.executemany('''
-        INSERT INTO products (id, user_id, name, category, selling_price, purchase_price, stock, min_stock, supplier, sku, unit, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ''', sample_products)
-    
-    # Seed Customers
-    sample_customers = [
-        ("cust-1", demo_user_id, "Priya Sharma", "+91 98234 11223", "priya.s@example.com", "Regular monthly buyer, prefers UPI", 5, 2450.0, "2026-08-23T18:30:00", now),
-        ("cust-2", demo_user_id, "Amit Patel", "+91 97112 33445", "amit.patel@example.com", "Buys weekly groceries, nearby neighbor", 8, 4120.0, "2026-08-23T19:45:00", now),
-        ("cust-3", demo_user_id, "Sneha Verma", "+91 99887 66554", "sneha.v@example.com", "Prefers WhatsApp delivery alerts", 3, 1580.0, "2026-08-22T14:15:00", now),
-        ("cust-4", demo_user_id, "Vikram Joshi", "+91 94220 99887", "vikram.j@example.com", "Local restaurant owner, buys bulk rice & oil", 6, 8900.0, "2026-08-21T11:00:00", now),
-        ("cust-5", demo_user_id, "Sunita Rao", "+91 96554 11220", "", "Senior citizen, prefers home delivery", 4, 1920.0, "2026-08-20T16:20:00", now),
-    ]
-    
-    c.executemany('''
-        INSERT INTO customers (id, user_id, name, phone, email, notes, total_purchases, total_spent, last_purchase, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ''', sample_customers)
-    
-    # Seed Transactions
-    today = datetime.date.today().isoformat()
-    yesterday = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
-    two_days_ago = (datetime.date.today() - datetime.timedelta(days=2)).isoformat()
-    
-    txs = [
-        ("tx-1", demo_user_id, "cust-1", "Priya Sharma", 595.0, 20.0, 28.75, 603.75, 115.0, "UPI", "Morning shopping", f"{today}T09:45:00"),
-        ("tx-2", demo_user_id, "cust-2", "Amit Patel", 820.0, 0.0, 41.0, 861.0, 160.0, "Cash", "Weekly staples", f"{today}T11:20:00"),
-        ("tx-3", demo_user_id, None, "Walk-in Customer", 155.0, 0.0, 7.75, 162.75, 30.0, "UPI", "Snacks & drinks", f"{today}T14:10:00"),
-        ("tx-4", demo_user_id, "cust-4", "Vikram Joshi", 2390.0, 100.0, 114.5, 2404.5, 410.0, "Card", "Bulk groceries", f"{yesterday}T16:30:00"),
-        ("tx-5", demo_user_id, "cust-3", "Sneha Verma", 495.0, 15.0, 24.0, 504.0, 95.0, "Cash", "Evening snacks", f"{yesterday}T18:50:00"),
-        ("tx-6", demo_user_id, None, "Walk-in Customer", 370.0, 0.0, 18.5, 388.5, 75.0, "UPI", "Quick buy", f"{two_days_ago}T12:30:00"),
-        ("tx-7", demo_user_id, "cust-2", "Amit Patel", 1140.0, 50.0, 54.5, 1144.5, 215.0, "UPI", "Groceries", f"{two_days_ago}T19:00:00"),
-    ]
-    
-    c.executemany('''
-        INSERT INTO transactions (id, user_id, customer_id, customer_name, subtotal, discount, tax, total, profit, payment_method, notes, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ''', txs)
-    
-    # Seed Transaction Items
-    tx_items = [
-        ("txi-1", "tx-1", "prod-2", "Amul Taaza Homogenised Toned Milk (1L)", 2, 72.0, 62.0, 144.0),
-        ("txi-2", "tx-1", "prod-3", "Whole Wheat Brown Bread (400g)", 1, 45.0, 35.0, 45.0),
-        ("txi-3", "tx-1", "prod-7", "India Gate Feast Rozzana Basmati Rice (5kg)", 1, 450.0, 380.0, 450.0),
+    if not c.fetchone():
+        pwd_hash = hashlib.sha256("demo123".encode()).hexdigest()
+        c.execute('''
+            INSERT INTO users (id, email, password_hash, business_name, owner_name, phone, currency, role, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'user', ?)
+        ''', (demo_user_id, "demo@localstore.com", pwd_hash, "Shree Ganesh Supermarket", "Ramesh Kumar", "+91 98765 43210", "₹", now))
         
-        ("txi-4", "tx-2", "prod-9", "Aashirvaad Superior MP Shuddh Chakki Atta (5kg)", 1, 260.0, 220.0, 260.0),
-        ("txi-5", "tx-2", "prod-6", "Fortune Sunlite Refined Sunflower Oil (1L)", 2, 145.0, 125.0, 290.0),
-        ("txi-6", "tx-2", "prod-10", "Tata Tea Gold Leaf Tea (500g)", 1, 290.0, 245.0, 290.0),
+        # Default settings
+        c.execute('''
+            INSERT INTO settings (user_id, business_name, owner_name, phone, address, currency, tax_rate, receipt_message, gemini_api_key, ai_model)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''', (demo_user_id, "Shree Ganesh Supermarket", "Ramesh Kumar", "+91 98765 43210", "Shop #12, Market Complex, MG Road", "₹", 5.0, "Thank you for supporting your local community shop!", "", "gemini-2.5-flash"))
+
+    c.execute("SELECT COUNT(id) as c FROM products WHERE user_id = ?", (demo_user_id,))
+    if c.fetchone()['c'] == 0:
+        # Seed Products
+        sample_products = [
+            ("prod-1", demo_user_id, "Parle-G Glucose Biscuits (800g)", "Biscuits & Bakery", 80.0, 65.0, 4, 10, "Parle Products Ltd", "SKU-BIS-01", "pack", now),
+            ("prod-2", demo_user_id, "Amul Taaza Homogenised Toned Milk (1L)", "Dairy & Eggs", 72.0, 62.0, 5, 12, "Amul Dairy Dist.", "SKU-MLK-02", "pack", now),
+            ("prod-3", demo_user_id, "Whole Wheat Brown Bread (400g)", "Biscuits & Bakery", 45.0, 35.0, 18, 8, "Daily Fresh Bakery", "SKU-BRD-03", "loaf", now),
+            ("prod-4", demo_user_id, "Coca-Cola Original Taste (750ml)", "Beverages", 40.0, 31.0, 32, 10, "Hindustan Coca-Cola", "SKU-BEV-04", "bottle", now),
+            ("prod-5", demo_user_id, "Haldiram's Aloo Bhujia Namkeen (400g)", "Snacks & Namkeen", 110.0, 88.0, 24, 8, "Haldiram Snacks", "SKU-SNK-05", "pack", now),
+            ("prod-6", demo_user_id, "Fortune Sunlite Refined Sunflower Oil (1L)", "Oils & Ghee", 145.0, 125.0, 15, 6, "Adani Wilmar", "SKU-OIL-06", "pouch", now),
+            ("prod-7", demo_user_id, "India Gate Feast Rozzana Basmati Rice (5kg)", "Grains & Staples", 450.0, 380.0, 12, 5, "KRBL Limited", "SKU-RIC-07", "bag", now),
+            ("prod-8", demo_user_id, "Dettol Original Bathing Soap Bar (125g x 3)", "Personal Care", 135.0, 110.0, 20, 8, "Reckitt Benckiser", "SKU-SOP-08", "pack", now),
+            ("prod-9", demo_user_id, "Aashirvaad Superior MP Shuddh Chakki Atta (5kg)", "Grains & Staples", 260.0, 220.0, 9, 8, "ITC Foods", "SKU-GRN-09", "bag", now),
+            ("prod-10", demo_user_id, "Tata Tea Gold Leaf Tea (500g)", "Beverages", 290.0, 245.0, 14, 6, "Tata Consumer Products", "SKU-TEA-10", "box", now),
+            ("prod-11", demo_user_id, "Surf Excel Easy Wash Detergent Powder (1kg)", "Household & Cleaning", 140.0, 118.0, 22, 6, "Hindustan Unilever", "SKU-CLN-11", "pack", now),
+            ("prod-12", demo_user_id, "Cadbury Dairy Milk Silk Chocolate (60g)", "Snacks & Namkeen", 85.0, 70.0, 3, 10, "Mondelez India", "SKU-CHK-12", "bar", now),
+        ]
         
-        ("txi-7", "tx-3", "prod-4", "Coca-Cola Original Taste (750ml)", 1, 40.0, 31.0, 40.0),
-        ("txi-8", "tx-3", "prod-5", "Haldiram's Aloo Bhujia Namkeen (400g)", 1, 110.0, 88.0, 110.0),
+        c.executemany('''
+            INSERT INTO products (id, user_id, name, category, selling_price, purchase_price, stock, min_stock, supplier, sku, unit, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''', sample_products)
         
-        ("txi-9", "tx-4", "prod-7", "India Gate Feast Rozzana Basmati Rice (5kg)", 3, 450.0, 380.0, 1350.0),
-        ("txi-10", "tx-4", "prod-9", "Aashirvaad Superior MP Shuddh Chakki Atta (5kg)", 4, 260.0, 220.0, 1040.0),
+        # Seed Customers
+        sample_customers = [
+            ("cust-1", demo_user_id, "Priya Sharma", "+91 98234 11223", "priya.s@example.com", "Regular monthly buyer, prefers UPI", 5, 2450.0, "2026-08-23T18:30:00", now),
+            ("cust-2", demo_user_id, "Amit Patel", "+91 97112 33445", "amit.patel@example.com", "Buys weekly groceries, nearby neighbor", 8, 4120.0, "2026-08-23T19:45:00", now),
+            ("cust-3", demo_user_id, "Sneha Verma", "+91 99887 66554", "sneha.v@example.com", "Prefers WhatsApp delivery alerts", 3, 1580.0, "2026-08-22T14:15:00", now),
+            ("cust-4", demo_user_id, "Vikram Joshi", "+91 94220 99887", "vikram.j@example.com", "Local restaurant owner, buys bulk rice & oil", 6, 8900.0, "2026-08-21T11:00:00", now),
+            ("cust-5", demo_user_id, "Sunita Rao", "+91 96554 11220", "", "Senior citizen, prefers home delivery", 4, 1920.0, "2026-08-20T16:20:00", now),
+        ]
         
-        ("txi-11", "tx-5", "prod-1", "Parle-G Glucose Biscuits (800g)", 2, 80.0, 65.0, 160.0),
-        ("txi-12", "tx-5", "prod-8", "Dettol Original Bathing Soap Bar (125g x 3)", 1, 135.0, 110.0, 135.0),
-        ("txi-13", "tx-5", "prod-4", "Coca-Cola Original Taste (750ml)", 2, 40.0, 31.0, 80.0),
-        ("txi-14", "tx-5", "prod-12", "Cadbury Dairy Milk Silk Chocolate (60g)", 1, 85.0, 70.0, 85.0),
-    ]
-    
-    c.executemany('''
-        INSERT INTO transaction_items (id, transaction_id, product_id, product_name, quantity, unit_price, purchase_price, total)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    ''', tx_items)
-    
-    # Seed Expenses
-    sample_expenses = [
-        ("exp-1", demo_user_id, "Shop Electricity Bill (August)", "Utilities", 3400.0, f"{today}", "Monthly power consumption", now),
-        ("exp-2", demo_user_id, "Store Monthly Rent", "Rent", 12000.0, f"{today}", "August store rent paid to landlord", now),
-        ("exp-3", demo_user_id, "Local Goods Transport & Delivery", "Logistics", 1500.0, f"{yesterday}", "Tempo charge for wholesale market stock", now),
-        ("exp-4", demo_user_id, "Store Assistant Salary Advance", "Salaries", 5000.0, f"{two_days_ago}", "Advance given to helper", now),
-        ("exp-5", demo_user_id, "Plastic carry bags & thermal rolls", "Supplies", 850.0, f"{two_days_ago}", "Billing and packing supplies", now),
-    ]
-    
-    c.executemany('''
-        INSERT INTO expenses (id, user_id, title, category, amount, date, notes, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    ''', sample_expenses)
-    
+        c.executemany('''
+            INSERT INTO customers (id, user_id, name, phone, email, notes, total_purchases, total_spent, last_purchase, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''', sample_customers)
+        
+        # Seed Transactions
+        today = datetime.date.today().isoformat()
+        yesterday = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
+        two_days_ago = (datetime.date.today() - datetime.timedelta(days=2)).isoformat()
+        
+        txs = [
+            ("tx-1", demo_user_id, "cust-1", "Priya Sharma", 595.0, 20.0, 28.75, 603.75, 115.0, "UPI", "Morning shopping", f"{today}T09:45:00"),
+            ("tx-2", demo_user_id, "cust-2", "Amit Patel", 820.0, 0.0, 41.0, 861.0, 160.0, "Cash", "Weekly staples", f"{today}T11:20:00"),
+            ("tx-3", demo_user_id, None, "Walk-in Customer", 155.0, 0.0, 7.75, 162.75, 30.0, "UPI", "Snacks & drinks", f"{today}T14:10:00"),
+            ("tx-4", demo_user_id, "cust-4", "Vikram Joshi", 2390.0, 100.0, 114.5, 2404.5, 410.0, "Card", "Bulk groceries", f"{yesterday}T16:30:00"),
+            ("tx-5", demo_user_id, "cust-3", "Sneha Verma", 495.0, 15.0, 24.0, 504.0, 95.0, "Cash", "Evening snacks", f"{yesterday}T18:50:00"),
+            ("tx-6", demo_user_id, None, "Walk-in Customer", 370.0, 0.0, 18.5, 388.5, 75.0, "UPI", "Quick buy", f"{two_days_ago}T12:30:00"),
+            ("tx-7", demo_user_id, "cust-2", "Amit Patel", 1140.0, 50.0, 54.5, 1144.5, 215.0, "UPI", "Groceries", f"{two_days_ago}T19:00:00"),
+        ]
+        
+        c.executemany('''
+            INSERT INTO transactions (id, user_id, customer_id, customer_name, subtotal, discount, tax, total, profit, payment_method, notes, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''', txs)
+        
+        # Seed Transaction Items
+        tx_items = [
+            ("txi-1", "tx-1", "prod-2", "Amul Taaza Homogenised Toned Milk (1L)", 2, 72.0, 62.0, 144.0),
+            ("txi-2", "tx-1", "prod-3", "Whole Wheat Brown Bread (400g)", 1, 45.0, 35.0, 45.0),
+            ("txi-3", "tx-1", "prod-7", "India Gate Feast Rozzana Basmati Rice (5kg)", 1, 450.0, 380.0, 450.0),
+            
+            ("txi-4", "tx-2", "prod-9", "Aashirvaad Superior MP Shuddh Chakki Atta (5kg)", 1, 260.0, 220.0, 260.0),
+            ("txi-5", "tx-2", "prod-6", "Fortune Sunlite Refined Sunflower Oil (1L)", 2, 145.0, 125.0, 290.0),
+            ("txi-6", "tx-2", "prod-10", "Tata Tea Gold Leaf Tea (500g)", 1, 290.0, 245.0, 290.0),
+            
+            ("txi-7", "tx-3", "prod-4", "Coca-Cola Original Taste (750ml)", 1, 40.0, 31.0, 40.0),
+            ("txi-8", "tx-3", "prod-5", "Haldiram's Aloo Bhujia Namkeen (400g)", 1, 110.0, 88.0, 110.0),
+            
+            ("txi-9", "tx-4", "prod-7", "India Gate Feast Rozzana Basmati Rice (5kg)", 3, 450.0, 380.0, 1350.0),
+            ("txi-10", "tx-4", "prod-9", "Aashirvaad Superior MP Shuddh Chakki Atta (5kg)", 4, 260.0, 220.0, 1040.0),
+            
+            ("txi-11", "tx-5", "prod-1", "Parle-G Glucose Biscuits (800g)", 2, 80.0, 65.0, 160.0),
+            ("txi-12", "tx-5", "prod-8", "Dettol Original Bathing Soap Bar (125g x 3)", 1, 135.0, 110.0, 135.0),
+            ("txi-13", "tx-5", "prod-4", "Coca-Cola Original Taste (750ml)", 2, 40.0, 31.0, 80.0),
+            ("txi-14", "tx-5", "prod-12", "Cadbury Dairy Milk Silk Chocolate (60g)", 1, 85.0, 70.0, 85.0),
+        ]
+        
+        c.executemany('''
+            INSERT INTO transaction_items (id, transaction_id, product_id, product_name, quantity, unit_price, purchase_price, total)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ''', tx_items)
+        
+        # Seed Expenses
+        sample_expenses = [
+            ("exp-1", demo_user_id, "Shop Electricity Bill (August)", "Utilities", 3400.0, f"{today}", "Monthly power consumption", now),
+            ("exp-2", demo_user_id, "Store Monthly Rent", "Rent", 12000.0, f"{today}", "August store rent paid to landlord", now),
+            ("exp-3", demo_user_id, "Local Goods Transport & Delivery", "Logistics", 1500.0, f"{yesterday}", "Tempo charge for wholesale market stock", now),
+            ("exp-4", demo_user_id, "Store Assistant Salary Advance", "Salaries", 5000.0, f"{two_days_ago}", "Advance given to helper", now),
+            ("exp-5", demo_user_id, "Plastic carry bags & thermal rolls", "Supplies", 850.0, f"{two_days_ago}", "Billing and packing supplies", now),
+        ]
+        
+        c.executemany('''
+            INSERT INTO expenses (id, user_id, title, category, amount, date, notes, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ''', sample_expenses)
+        
     conn.commit()
     conn.close()
     return demo_user_id
@@ -314,6 +317,16 @@ class BusinessAPIHandler(SimpleHTTPRequestHandler):
                     return uid
         return None
 
+    def is_admin(self, user_id):
+        if not user_id:
+            return False
+        conn = get_db()
+        c = conn.cursor()
+        c.execute("SELECT role FROM users WHERE id = ?", (user_id,))
+        row = c.fetchone()
+        conn.close()
+        return bool(row and row['role'] == 'admin')
+
     def parse_body(self):
         try:
             content_length = int(self.headers.get('Content-Length', 0))
@@ -340,13 +353,62 @@ class BusinessAPIHandler(SimpleHTTPRequestHandler):
             if path == "/api/auth/me":
                 conn = get_db()
                 c = conn.cursor()
-                c.execute("SELECT id, email, business_name, owner_name, phone, currency FROM users WHERE id = ?", (user_id,))
+                c.execute("SELECT id, email, business_name, owner_name, phone, currency, role FROM users WHERE id = ?", (user_id,))
                 row = c.fetchone()
                 conn.close()
                 if row:
                     self.send_json({"success": True, "user": dict(row)})
                 else:
                     self.send_json({"success": False, "error": "User not found"}, 404)
+                return
+
+            elif path == "/api/admin/overview":
+                if not self.is_admin(user_id):
+                    self.send_json({"success": False, "error": "Forbidden: Admin access required."}, 403)
+                    return
+                    
+                conn = get_db()
+                c = conn.cursor()
+                
+                # Platform aggregate stats
+                c.execute("SELECT COUNT(id) as total_users FROM users WHERE id != 'demo-user-001'")
+                total_users = c.fetchone()['total_users']
+                
+                c.execute("SELECT COUNT(id) as total_products, COALESCE(SUM(stock * purchase_price), 0) as platform_stock_val FROM products")
+                prod_stats = dict(c.fetchone())
+                
+                c.execute("SELECT COUNT(id) as total_transactions, COALESCE(SUM(total), 0) as platform_gmv, COALESCE(SUM(profit), 0) as platform_profit FROM transactions")
+                tx_stats = dict(c.fetchone())
+                
+                c.execute("SELECT COUNT(id) as total_customers FROM customers")
+                total_customers = c.fetchone()['total_customers']
+                
+                # Store accounts directory (passwords/hashes are strictly excluded!)
+                c.execute("""
+                    SELECT 
+                        u.id, u.email, u.business_name, u.owner_name, u.phone, u.currency, u.role, u.created_at,
+                        (SELECT COUNT(p.id) FROM products p WHERE p.user_id = u.id) as product_count,
+                        (SELECT COUNT(t.id) FROM transactions t WHERE t.user_id = u.id) as order_count,
+                        (SELECT COALESCE(SUM(t.total), 0) FROM transactions t WHERE t.user_id = u.id) as total_sales
+                    FROM users u
+                    ORDER BY u.created_at ASC
+                """)
+                stores = [dict(r) for r in c.fetchall()]
+                
+                conn.close()
+                
+                self.send_json({
+                    "success": True,
+                    "stats": {
+                        "total_businesses": total_users,
+                        "platform_gmv": tx_stats['platform_gmv'],
+                        "platform_profit": tx_stats['platform_profit'],
+                        "total_transactions": tx_stats['total_transactions'],
+                        "total_products": prod_stats['total_products'],
+                        "total_customers": total_customers
+                    },
+                    "stores": stores
+                })
                 return
                 
             elif path == "/api/dashboard":
@@ -705,7 +767,7 @@ class BusinessAPIHandler(SimpleHTTPRequestHandler):
             pwd_hash = hashlib.sha256(password.encode()).hexdigest()
             conn = get_db()
             c = conn.cursor()
-            c.execute("SELECT id, email, business_name, owner_name, phone, currency FROM users WHERE LOWER(email) = ? AND password_hash = ?", (email, pwd_hash))
+            c.execute("SELECT id, email, business_name, owner_name, phone, currency, role FROM users WHERE LOWER(email) = ? AND password_hash = ?", (email, pwd_hash))
             user = c.fetchone()
             conn.close()
             
@@ -747,10 +809,15 @@ class BusinessAPIHandler(SimpleHTTPRequestHandler):
             conn = get_db()
             c = conn.cursor()
             try:
+                # The very first real registered account becomes initial Admin, all later accounts become normal users
+                c.execute("SELECT COUNT(id) as cnt FROM users WHERE id != 'demo-user-001'")
+                real_count = c.fetchone()['cnt']
+                role = 'admin' if real_count == 0 else 'user'
+
                 c.execute("""
-                    INSERT INTO users (id, email, password_hash, business_name, owner_name, phone, currency, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """, (new_id, email, pwd_hash, business_name, owner_name, phone, currency, now))
+                    INSERT INTO users (id, email, password_hash, business_name, owner_name, phone, currency, role, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (new_id, email, pwd_hash, business_name, owner_name, phone, currency, role, now))
                 
                 c.execute("""
                     INSERT INTO settings (user_id, business_name, owner_name, phone, currency, tax_rate, receipt_message)
@@ -768,7 +835,8 @@ class BusinessAPIHandler(SimpleHTTPRequestHandler):
                         "email": email,
                         "business_name": business_name,
                         "owner_name": owner_name,
-                        "currency": currency
+                        "currency": currency,
+                        "role": role
                     },
                     "message": "Account created successfully!"
                 })

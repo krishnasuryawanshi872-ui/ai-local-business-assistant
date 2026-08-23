@@ -220,7 +220,10 @@
           <i data-lucide="store" class="w-4 h-4"></i>
         </div>
         <div class="flex-1 min-w-0">
-          <p id="sidebar-store-name" class="text-xs font-bold text-white truncate">My Store</p>
+          <div class="flex items-center space-x-1.5">
+            <p id="sidebar-store-name" class="text-xs font-bold text-white truncate">My Store</p>
+            <span id="sidebar-admin-badge" class="hidden text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-extrabold uppercase">Admin</span>
+          </div>
           <p id="sidebar-owner-name" class="text-[11px] text-slate-400 truncate">Store Owner</p>
         </div>
       </div>
@@ -266,6 +269,13 @@
         <button data-nav="settings" class="nav-item flex items-center w-full px-3.5 py-2.5 rounded-xl font-semibold text-xs md:text-sm transition-all group">
           <i data-lucide="settings" class="w-5 h-5 mr-3 text-slate-400 group-[.active]:text-emerald-400 shrink-0"></i>
           <span>Settings</span>
+        </button>
+        <button id="nav-admin-btn" data-nav="admin" class="nav-item hidden flex items-center justify-between w-full px-3.5 py-2.5 rounded-xl font-semibold text-xs md:text-sm transition-all group bg-amber-500/10 border border-amber-500/30 text-amber-300">
+          <div class="flex items-center">
+            <i data-lucide="shield-check" class="w-5 h-5 mr-3 text-amber-400 shrink-0"></i>
+            <span>Admin Console</span>
+          </div>
+          <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold uppercase tracking-wider">Admin</span>
         </button>
       </nav>
 
@@ -862,6 +872,74 @@
               <i data-lucide="refresh-cw" class="w-4 h-4"></i>
               <span>Reload Realistic Sample Data</span>
             </button>
+          </div>
+        </section>
+
+        <!-- VIEW 8: ADMIN PLATFORM CONSOLE -->
+        <section id="view-admin" class="tab-view hidden space-y-4 md:space-y-6">
+          <div class="card-modern p-4 sm:p-6 bg-gradient-to-r from-amber-950/40 via-slate-900/60 to-slate-900/40 border border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div class="flex items-center space-x-3">
+              <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-amber-500/20 text-amber-400 flex items-center justify-center font-bold text-lg shrink-0 border border-amber-500/30">
+                <i data-lucide="shield-check" class="w-6 h-6"></i>
+              </div>
+              <div>
+                <h3 class="font-extrabold text-base sm:text-lg text-white">Platform Administration Console</h3>
+                <p class="text-xs text-amber-300/80">Manage registered businesses, platform volume, and system statistics</p>
+              </div>
+            </div>
+            <button onclick="loadAdminData()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-400 font-bold text-xs border border-amber-500/30 flex items-center space-x-1.5 transition-all">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+              <span>Refresh Stats</span>
+            </button>
+          </div>
+
+          <!-- Admin KPI Summary -->
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+            <div class="card-modern p-3.5 sm:p-5 bg-white dark:bg-[#131b2e]">
+              <span class="text-[10px] md:text-xs font-bold uppercase text-slate-400">Total Stores</span>
+              <h3 id="admin-stat-stores" class="text-base sm:text-2xl font-black text-slate-900 dark:text-white mt-1">0</h3>
+              <p class="text-[10px] sm:text-xs text-slate-500 mt-1">Registered businesses</p>
+            </div>
+            <div class="card-modern p-3.5 sm:p-5 bg-white dark:bg-[#131b2e]">
+              <span class="text-[10px] md:text-xs font-bold uppercase text-slate-400">Platform GMV</span>
+              <h3 id="admin-stat-gmv" class="text-base sm:text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1 truncate">₹0.00</h3>
+              <p class="text-[10px] sm:text-xs text-slate-500 mt-1">Total platform sales</p>
+            </div>
+            <div class="card-modern p-3.5 sm:p-5 bg-white dark:bg-[#131b2e]">
+              <span class="text-[10px] md:text-xs font-bold uppercase text-slate-400">Platform Profit</span>
+              <h3 id="admin-stat-profit" class="text-base sm:text-2xl font-black text-teal-600 dark:text-teal-400 mt-1 truncate">₹0.00</h3>
+              <p class="text-[10px] sm:text-xs text-slate-500 mt-1">Gross merchant profits</p>
+            </div>
+            <div class="card-modern p-3.5 sm:p-5 bg-white dark:bg-[#131b2e]">
+              <span class="text-[10px] md:text-xs font-bold uppercase text-slate-400">Total Bills</span>
+              <h3 id="admin-stat-bills" class="text-base sm:text-2xl font-black text-indigo-600 dark:text-indigo-400 mt-1">0</h3>
+              <p class="text-[10px] sm:text-xs text-slate-500 mt-1">System transactions</p>
+            </div>
+          </div>
+
+          <!-- Stores Directory Table -->
+          <div class="card-modern bg-white dark:bg-[#131b2e] overflow-hidden">
+            <div class="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+              <h4 class="font-bold text-sm text-slate-900 dark:text-white">Registered Stores & Business Accounts</h4>
+              <span class="text-xs text-slate-400">Real-time database records</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs min-w-[700px]">
+                <thead class="bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase font-semibold text-[10px]">
+                  <tr>
+                    <th class="p-3.5 sm:p-4">Store Name</th>
+                    <th class="p-3.5 sm:p-4">Owner Name</th>
+                    <th class="p-3.5 sm:p-4">Email</th>
+                    <th class="p-3.5 sm:p-4">Phone</th>
+                    <th class="p-3.5 sm:p-4">Products</th>
+                    <th class="p-3.5 sm:p-4">Total Sales</th>
+                    <th class="p-3.5 sm:p-4">Role</th>
+                    <th class="p-3.5 sm:p-4 text-right">Registered</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-stores-tbody" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
+              </table>
+            </div>
           </div>
         </section>
 
