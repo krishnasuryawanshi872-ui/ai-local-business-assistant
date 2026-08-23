@@ -1,0 +1,4 @@
+# AI Local Business Assistant uses standard Python 3.13 libraries for maximum speed and portability
+# Optional production packages:
+gunicorn>=21.2.0
+requests>=2.31.0

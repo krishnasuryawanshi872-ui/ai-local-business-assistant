@@ -1,0 +1,162 @@
+/* ===================================================
+   AI LOCAL BUSINESS ASSISTANT - Modern Responsive CSS
+   =================================================== */
+
+@layer base {
+  :root {
+    --primary-glow: rgba(16, 185, 129, 0.15);
+  }
+}
+
+/* Base resets & typography */
+html, body {
+  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  scroll-behavior: smooth;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Touch targets and buttons */
+button, input, select, textarea {
+  touch-action: manipulation;
+}
+
+/* Mobile Safe Area Padding */
+.safe-area-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 8px);
+}
+
+/* Modern Card Styling */
+.card-modern {
+  border-radius: 1rem;
+  border: 1px solid rgba(226, 232, 240, 0.8);
+  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04), 0 1px 2px -1px rgba(0, 0, 0, 0.04);
+  transition: all 0.2s ease-in-out;
+}
+
+.dark .card-modern {
+  border-color: rgba(30, 41, 59, 0.7);
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.2), 0 2px 4px -2px rgba(0, 0, 0, 0.2);
+}
+
+/* Navigation items */
+.nav-item {
+  color: #94a3b8;
+  transition: all 0.15s ease-in-out;
+}
+
+.nav-item:hover {
+  background-color: rgba(30, 41, 59, 0.7);
+  color: #f8fafc;
+}
+
+.nav-item.active {
+  background-color: rgba(16, 185, 129, 0.15);
+  color: #10b981;
+  font-weight: 700;
+  border-left: 3px solid #10b981;
+}
+
+.dark .nav-item.active {
+  background-color: rgba(16, 185, 129, 0.2);
+  color: #34d399;
+}
+
+/* Mobile Bottom Bar Buttons */
+.mobile-nav-btn {
+  transition: all 0.15s ease-in-out;
+}
+
+.mobile-nav-btn.active {
+  color: #059669;
+}
+
+.dark .mobile-nav-btn.active {
+  color: #34d399;
+}
+
+/* POS Product Cards */
+.pos-prod-card {
+  transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+  border: 1px solid rgba(226, 232, 240, 0.8);
+}
+
+.dark .pos-prod-card {
+  border-color: rgba(30, 41, 59, 0.8);
+}
+
+.pos-prod-card:hover {
+  transform: translateY(-2px);
+  border-color: #10b981;
+  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.12);
+}
+
+.pos-prod-card:active {
+  transform: scale(0.98);
+}
+
+/* Chat Bubbles */
+.chat-bubble-user {
+  background-color: #059669;
+  color: #ffffff;
+}
+
+.chat-bubble-ai {
+  background-color: #f1f5f9;
+  color: #1e293b;
+  border: 1px solid #e2e8f0;
+}
+
+.dark .chat-bubble-ai {
+  background-color: #1e293b;
+  color: #f8fafc;
+  border-color: #334155;
+}
+
+/* Payment Mode Active State */
+.pay-mode-btn.active {
+  background-color: #059669 !important;
+  color: #ffffff !important;
+  border-color: #059669 !important;
+}
+
+/* Custom Scrollbars */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.3);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.6);
+}
+
+/* Print Styles for Receipts */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #printable-receipt-area, #printable-receipt-area * {
+    visibility: visible;
+  }
+  #printable-receipt-area {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100% !important;
+    max-width: 80mm !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

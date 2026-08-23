@@ -1,0 +1,20 @@
+version: '3.8'
+
+services:
+  ai-local-business-assistant:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ai_biz_assistant
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - PORT=8080
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+    volumes:
+      - biz_data:/app/data
+
+volumes:
+  biz_data:
+    driver: local

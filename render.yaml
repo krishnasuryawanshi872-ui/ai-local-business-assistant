@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: ai-local-business-assistant
+    env: python
+    buildCommand: "chmod +x server.py"
+    startCommand: "python3 server.py"
+    envVars:
+      - key: PORT
+        value: 10000
+      - key: GEMINI_API_KEY
+        sync: false
+    plan: free

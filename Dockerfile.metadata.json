@@ -1,0 +1,5 @@
+{
+  "summary": "Production Dockerfile with SQLite volume persistence and non-root execution.",
+  "updatedAt": "2026-08-23T20:18:42.515027Z",
+  "userFacing": true
+}
