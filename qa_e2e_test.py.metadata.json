@@ -1,4 +1,0 @@
-{
-  "summary": "End-to-end QA validation script executing full flow: create product, create customer, checkout bill, verify stock decrement, update customer ledger, update dashboard, verify expenses and analytics, test AI assistant answers, and verify SQLite persistence across reloads.",
-  "updatedAt": "2026-08-23T20:10:12.421143Z"
-}
