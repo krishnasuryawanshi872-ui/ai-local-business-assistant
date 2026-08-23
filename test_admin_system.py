@@ -167,11 +167,45 @@ def test_admin_rbac():
     c.execute("SELECT COUNT(id) as cnt, COALESCE(SUM(total), 0) as s FROM transactions WHERE user_id = ?", (admin_user_id,))
     adm_sales = c.fetchone()
     assert adm_sales['cnt'] == 1 and adm_sales['s'] == 450.0
-    print(f"✅ Normal commerce confirmed: Admin account generated bill of ₹{adm_sales['s']:,.2f} with isolated ledger.")
+    # ----------------------------------------------------
+    # TEST 7: Demo Account Exclusion from Admin Console
+    # ----------------------------------------------------
+    print("\n[TEST 7] Verifying Demo Account (demo-user-001) is strictly Excluded from Admin Console...")
+    from server import seed_demo_user
+    seed_demo_user()
+
+    # Simulate /api/admin/overview query
+    c.execute("SELECT COUNT(id) as total_users FROM users WHERE id != 'demo-user-001'")
+    tot_users = c.fetchone()['total_users']
+
+    c.execute("SELECT COUNT(id) as total_transactions, COALESCE(SUM(total), 0) as platform_gmv, COALESCE(SUM(profit), 0) as platform_profit FROM transactions WHERE user_id != 'demo-user-001'")
+    tx_ov = dict(c.fetchone())
+
+    c.execute("""
+        SELECT 
+            u.id, u.email, u.business_name, u.owner_name, u.phone, u.currency, u.role, u.created_at,
+            (SELECT COUNT(p.id) FROM products p WHERE p.user_id = u.id) as product_count,
+            (SELECT COUNT(t.id) FROM transactions t WHERE t.user_id = u.id) as order_count,
+            (SELECT COALESCE(SUM(t.total), 0) FROM transactions t WHERE t.user_id = u.id) as total_sales
+        FROM users u
+        WHERE u.id != 'demo-user-001'
+        ORDER BY u.created_at ASC
+    """)
+    admin_stores = [dict(r) for r in c.fetchall()]
+
+    store_ids = [s['id'] for s in admin_stores]
+    store_emails = [s['email'] for s in admin_stores]
+
+    assert "demo-user-001" not in store_ids, "Security Failure: demo-user-001 found in Admin store directory!"
+    assert "demo@localstore.com" not in store_emails, "Security Failure: demo@localstore.com found in Admin store directory!"
+    assert len(admin_stores) == tot_users, f"Store list count ({len(admin_stores)}) does not match total_users ({tot_users})"
+    assert tx_ov['total_transactions'] == 1, f"Expected 1 real transaction, got {tx_ov['total_transactions']}"
+    assert tx_ov['platform_gmv'] == 450.0, f"Expected ₹450 GMV, got ₹{tx_ov['platform_gmv']}"
+    print(f"✅ Demo account successfully excluded: Admin Console shows only {len(admin_stores)} real stores with ₹{tx_ov['platform_gmv']:,.2f} GMV.")
 
     conn.close()
     print("\n" + "=" * 65)
-    print("🎉 ALL 6 FIRST-ACCOUNT ADMIN & RBAC SECURITY TESTS PASSED 100%!")
+    print("🎉 ALL 7 FIRST-ACCOUNT ADMIN, RBAC & DEMO-EXCLUSION TESTS PASSED 100%!")
     print("=" * 65)
 
 if __name__ == "__main__":

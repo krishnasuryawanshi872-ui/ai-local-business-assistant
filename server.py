@@ -370,20 +370,20 @@ class BusinessAPIHandler(SimpleHTTPRequestHandler):
                 conn = get_db()
                 c = conn.cursor()
                 
-                # Platform aggregate stats
+                # Platform aggregate stats (strictly for real registered accounts, excluding demo/seed data)
                 c.execute("SELECT COUNT(id) as total_users FROM users WHERE id != 'demo-user-001'")
                 total_users = c.fetchone()['total_users']
                 
-                c.execute("SELECT COUNT(id) as total_products, COALESCE(SUM(stock * purchase_price), 0) as platform_stock_val FROM products")
+                c.execute("SELECT COUNT(id) as total_products, COALESCE(SUM(stock * purchase_price), 0) as platform_stock_val FROM products WHERE user_id != 'demo-user-001'")
                 prod_stats = dict(c.fetchone())
                 
-                c.execute("SELECT COUNT(id) as total_transactions, COALESCE(SUM(total), 0) as platform_gmv, COALESCE(SUM(profit), 0) as platform_profit FROM transactions")
+                c.execute("SELECT COUNT(id) as total_transactions, COALESCE(SUM(total), 0) as platform_gmv, COALESCE(SUM(profit), 0) as platform_profit FROM transactions WHERE user_id != 'demo-user-001'")
                 tx_stats = dict(c.fetchone())
                 
-                c.execute("SELECT COUNT(id) as total_customers FROM customers")
+                c.execute("SELECT COUNT(id) as total_customers FROM customers WHERE user_id != 'demo-user-001'")
                 total_customers = c.fetchone()['total_customers']
                 
-                # Store accounts directory (passwords/hashes are strictly excluded!)
+                # Store accounts directory (passwords/hashes are strictly excluded, and demo account is filtered out)
                 c.execute("""
                     SELECT 
                         u.id, u.email, u.business_name, u.owner_name, u.phone, u.currency, u.role, u.created_at,
@@ -391,6 +391,7 @@ class BusinessAPIHandler(SimpleHTTPRequestHandler):
                         (SELECT COUNT(t.id) FROM transactions t WHERE t.user_id = u.id) as order_count,
                         (SELECT COALESCE(SUM(t.total), 0) FROM transactions t WHERE t.user_id = u.id) as total_sales
                     FROM users u
+                    WHERE u.id != 'demo-user-001'
                     ORDER BY u.created_at ASC
                 """)
                 stores = [dict(r) for r in c.fetchall()]
