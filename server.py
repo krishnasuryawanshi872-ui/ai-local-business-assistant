@@ -312,9 +312,6 @@ class BusinessAPIHandler(SimpleHTTPRequestHandler):
                 conn.close()
                 if row:
                     return uid
-            elif token == "demo-token" or token == "demo":
-                seed_demo_user()
-                return "demo-user-001"
         return None
 
     def parse_body(self):
@@ -705,21 +702,6 @@ class BusinessAPIHandler(SimpleHTTPRequestHandler):
                 self.send_json({"success": False, "error": "Email and password are required."}, 400)
                 return
 
-            if (email == "demo@localstore.com" and password == "demo123") or (email == "demo" and password == "demo"):
-                demo_id = seed_demo_user()
-                self.send_json({
-                    "success": True,
-                    "token": f"user_{demo_id}",
-                    "user": {
-                        "id": demo_id,
-                        "email": "demo@localstore.com",
-                        "business_name": "Shree Ganesh Supermarket",
-                        "owner_name": "Ramesh Kumar",
-                        "currency": "₹"
-                    }
-                })
-                return
-                
             pwd_hash = hashlib.sha256(password.encode()).hexdigest()
             conn = get_db()
             c = conn.cursor()

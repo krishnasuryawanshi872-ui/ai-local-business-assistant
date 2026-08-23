@@ -283,14 +283,6 @@ async function handleSignupSubmit(event) {
   }
 }
 
-function quickDemoLogin() {
-  const emailInput = document.getElementById('login-email');
-  const passwordInput = document.getElementById('login-password');
-  if (emailInput) emailInput.value = "demo@localstore.com";
-  if (passwordInput) passwordInput.value = "demo123";
-  handleLoginSubmit(null);
-}
-
 function handleLogout() {
   state.token = null;
   state.user = null;
