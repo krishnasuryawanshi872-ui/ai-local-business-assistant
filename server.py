@@ -386,11 +386,18 @@ class BusinessAPIHandler(SimpleHTTPRequestHandler):
                 # Store accounts directory (passwords/hashes are strictly excluded, and demo account is filtered out)
                 c.execute("""
                     SELECT 
-                        u.id, u.email, u.business_name, u.owner_name, u.phone, u.currency, u.role, u.created_at,
+                        u.id, u.email, u.business_name, u.owner_name, 
+                        CASE 
+                            WHEN s.phone IS NOT NULL AND s.phone != '' AND s.phone NOT LIKE '%@%' THEN s.phone
+                            WHEN u.phone IS NOT NULL AND u.phone != '' AND u.phone NOT LIKE '%@%' THEN u.phone
+                            ELSE 'Not provided'
+                        END as phone,
+                        u.currency, u.role, u.created_at,
                         (SELECT COUNT(p.id) FROM products p WHERE p.user_id = u.id) as product_count,
                         (SELECT COUNT(t.id) FROM transactions t WHERE t.user_id = u.id) as order_count,
                         (SELECT COALESCE(SUM(t.total), 0) FROM transactions t WHERE t.user_id = u.id) as total_sales
                     FROM users u
+                    LEFT JOIN settings s ON s.user_id = u.id
                     WHERE u.id != 'demo-user-001'
                     ORDER BY u.created_at ASC
                 """)
@@ -665,21 +672,39 @@ class BusinessAPIHandler(SimpleHTTPRequestHandler):
                 c = conn.cursor()
                 c.execute("SELECT * FROM settings WHERE user_id = ?", (user_id,))
                 settings = c.fetchone()
-                conn.close()
                 if settings:
                     res = dict(settings)
+                    # If phone in settings is empty, null, or accidentally has '@', check users table
+                    raw_phone = str(res.get('phone') or '')
+                    if not raw_phone or '@' in raw_phone:
+                        c.execute("SELECT phone FROM users WHERE id = ?", (user_id,))
+                        u_row = c.fetchone()
+                        if u_row and u_row['phone'] and '@' not in str(u_row['phone']):
+                            res['phone'] = u_row['phone']
+                        else:
+                            res['phone'] = ""
                     if res.get('gemini_api_key'):
                         res['has_api_key'] = True
                         res['gemini_api_key_masked'] = res['gemini_api_key'][:4] + "..." + res['gemini_api_key'][-4:]
                     else:
                         res['has_api_key'] = False
                         res['gemini_api_key_masked'] = ""
+                    conn.close()
                     self.send_json({"success": True, "settings": res})
                 else:
+                    c.execute("SELECT business_name, owner_name, phone, currency FROM users WHERE id = ?", (user_id,))
+                    u_row = c.fetchone()
+                    conn.close()
+                    u_dict = dict(u_row) if u_row else {}
+                    phone_val = str(u_dict.get('phone') or '')
+                    if '@' in phone_val:
+                        phone_val = ""
                     self.send_json({"success": True, "settings": {
                         "user_id": user_id,
-                        "business_name": "My Local Store",
-                        "currency": "₹",
+                        "business_name": u_dict.get('business_name', 'My Local Store'),
+                        "owner_name": u_dict.get('owner_name', ''),
+                        "phone": phone_val,
+                        "currency": u_dict.get('currency', '₹'),
                         "tax_rate": 0.0,
                         "receipt_message": "Thank you for visiting!",
                         "has_api_key": False
@@ -1092,7 +1117,10 @@ class BusinessAPIHandler(SimpleHTTPRequestHandler):
                     ai_model = excluded.ai_model
             """, (user_id, business_name, owner_name, phone, address, currency, tax_rate, receipt_message, gemini_api_key, ai_model))
             
-            c.execute("UPDATE users SET business_name = ?, owner_name = ?, currency = ? WHERE id = ?", (business_name, owner_name, currency, user_id))
+            if '@' in phone:
+                phone = ""
+
+            c.execute("UPDATE users SET business_name = ?, owner_name = ?, phone = ?, currency = ? WHERE id = ?", (business_name, owner_name, phone, currency, user_id))
             
             conn.commit()
             conn.close()

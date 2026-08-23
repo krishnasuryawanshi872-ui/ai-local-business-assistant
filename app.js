@@ -434,6 +434,8 @@ async function loadAdminData() {
             ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500/20 text-amber-400 border border-amber-500/30 uppercase">Admin</span>`
             : `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300">Merchant</span>`;
 
+          const phoneDisplay = (s.phone && s.phone !== 'Not provided' && !s.phone.includes('@')) ? escapeHtml(s.phone) : 'Not provided';
+
           return `
             <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
               <td class="p-3.5 sm:p-4">
@@ -442,7 +444,7 @@ async function loadAdminData() {
               </td>
               <td class="p-3.5 sm:p-4 text-xs font-semibold text-slate-700 dark:text-slate-200">${escapeHtml(s.owner_name || '-')}</td>
               <td class="p-3.5 sm:p-4 text-xs font-mono text-slate-600 dark:text-slate-300">${escapeHtml(s.email)}</td>
-              <td class="p-3.5 sm:p-4 text-xs text-slate-500">${escapeHtml(s.phone || '-')}</td>
+              <td class="p-3.5 sm:p-4 text-xs text-slate-500">${phoneDisplay}</td>
               <td class="p-3.5 sm:p-4 text-xs font-bold text-slate-800 dark:text-slate-200">${s.product_count || 0} items</td>
               <td class="p-3.5 sm:p-4 text-xs font-black text-emerald-600 dark:text-emerald-400">${s.currency || state.currency}${formatNum(s.total_sales || 0)}</td>
               <td class="p-3.5 sm:p-4">${roleBadge}</td>
@@ -488,7 +490,8 @@ async function loadSettings() {
       const s = res.settings;
       setVal('setting-biz-name', s.business_name || '');
       setVal('setting-owner-name', s.owner_name || '');
-      setVal('setting-phone', s.phone || '');
+      const cleanPhone = (s.phone && !s.phone.includes('@')) ? s.phone : '';
+      setVal('setting-phone', cleanPhone);
       setVal('setting-currency', s.currency || '₹');
       setVal('setting-tax-rate', s.tax_rate !== undefined ? s.tax_rate : 0);
       setVal('setting-receipt-msg', s.receipt_message || '');
